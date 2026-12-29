@@ -5,12 +5,14 @@ Scans a folder and all its subfolders for Nikon NEF files without a JPEG and con
 
 ## Usage
 
-Requires Python 3.9 or newer.
+Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 or newer.
+Python 3.11 is required for the security-fixed Pillow version.
+Run these commands from the repository directory. `uv run` creates the environment
+and installs the locked dependencies automatically.
 
 ```sh
-pip install -r requirements.txt
-python nef2jpg.py                        # asks for the input folder
-python nef2jpg.py /path/to/photos --dry-run  # only show the proposed settings
+uv run python nef2jpg.py                        # asks for the input folder
+uv run python nef2jpg.py /path/to/photos --dry-run  # only show the proposed settings
 ```
 
 ## What it does
