@@ -1,7 +1,8 @@
 # qnd-nef2jpg
-Quick and Dirty NEF to JPEG
+Quick and Dirty RAW to JPEG
 
-Scans a folder and all its subfolders for Nikon NEF files without a JPEG and converts them.
+`raw2jpeg.py` scans a folder and all its subfolders for Nikon NEF and Canon CR2 files without a JPEG
+and converts them.
 
 ## Usage
 
@@ -11,19 +12,20 @@ Run these commands from the repository directory. `uv run` creates the environme
 and installs the locked dependencies automatically.
 
 ```sh
-uv run python nef2jpg.py                        # asks for the input folder
-uv run python nef2jpg.py /path/to/photos --dry-run  # only show the proposed settings
+uv run python raw2jpeg.py                        # asks for the input folder
+uv run python raw2jpeg.py /path/to/photos --dry-run  # only show the proposed settings
 ```
 
 ## What it does
 
-- A NEF counts as converted if its folder holds a `.jpg`/`.jpeg` with the same name (case-insensitive).
+- A RAW file counts as converted if its folder holds a `.jpg`/`.jpeg` with the same name (case-insensitive).
   JPEGs that were renamed or exported to another folder are not detected.
 - Each photo's brightness is analyzed (with the camera's white balance) to pick exposure and black point.
 - Normal photos produce `NAME_autoconvert.jpg`.
 - Low key / night and high key photos produce `NAME_autoconvert_dark.jpg`, `..._bright.jpg` and `..._natural.jpg`.
-- JPEGs are saved next to the NEF and keep the main EXIF data (capture date, camera, exposure, GPS).
-  NEF files are never modified and existing JPEGs are never overwritten.
+- JPEGs are saved next to the RAW file and keep the main EXIF data (capture date, camera, exposure, GPS).
+  RAW files are never modified and existing JPEGs are never overwritten.
+- If a NEF and a CR2 in the same folder share a name, only the first one is converted.
 
 ## Photo inventory
 

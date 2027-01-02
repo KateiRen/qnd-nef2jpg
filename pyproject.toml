@@ -1,7 +1,7 @@
 [project]
 name = "qnd-nef2jpg"
 version = "0.1.0"
-description = "Convert Nikon NEF images to JPEG"
+description = "Convert Nikon NEF and Canon CR2 images to JPEG"
 requires-python = ">=3.11"
 dependencies = [
     "numpy",

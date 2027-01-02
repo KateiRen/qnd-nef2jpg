@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert Nikon NEF files that have no JPEG copy, choosing brightness automatically."""
+"""Convert Nikon NEF and Canon CR2 files without a JPEG copy, choosing brightness automatically."""
 
 import argparse
 import os
@@ -11,6 +11,7 @@ import rawpy
 from PIL import Image
 
 SUFFIX = "_autoconvert"
+RAW_EXTENSIONS = {".nef", ".cr2"}
 JPEG_EXTENSIONS = {".jpg", ".jpeg"}
 JPEG_QUALITY = 92
 MIDDLE_GREY = 0.18  # linear brightness that looks "medium" to the eye
@@ -20,8 +21,8 @@ EXIF_DETAIL_TAGS = (33434, 33437, 34855, 36867, 36868, 37386, 37520, 37521, 3752
 EXIF_IFD, GPS_IFD = 0x8769, 0x8825
 
 
-def find_nefs_without_jpeg(root):
-    """Yield NEF files below root that have no JPEG of the same name in their folder."""
+def find_raws_without_jpeg(root):
+    """Yield RAW files below root that have no JPEG of the same name in their folder."""
 
     def report(error):
         print(f"Cannot read folder: {error}", file=sys.stderr)
@@ -32,11 +33,12 @@ def find_nefs_without_jpeg(root):
         for name in sorted(files):
             path = Path(folder, name)
             # "._" files are macOS metadata, not photos
-            if path.suffix.lower() != ".nef" or name.startswith("._"):
+            if path.suffix.lower() not in RAW_EXTENSIONS or name.startswith("._"):
                 continue
             stem = path.stem.lower()
             # "natural" is written last, so an interrupted set of variants is completed later
             if jpegs.isdisjoint({stem, stem + SUFFIX, f"{stem}{SUFFIX}_natural"}):
+                jpegs.add(stem)  # a NEF and a CR2 of the same name would share the JPEG name
                 yield path
 
 
@@ -90,7 +92,7 @@ def analyze(linear):
 
 
 def read_exif(path):
-    """Copy the relevant EXIF data of the NEF (orientation is already applied to the pixels)."""
+    """Copy the relevant EXIF data of the RAW file (orientation is already applied to the pixels)."""
     exif = Image.Exif()
     try:
         with Image.open(path) as image:
@@ -118,7 +120,7 @@ def save_jpeg(pixels, target, exif):
 
 
 def convert(path, dry_run=False):
-    """Analyze one NEF and write its JPEG variant(s)."""
+    """Analyze one RAW file and write its JPEG variant(s)."""
     with rawpy.imread(str(path)) as raw:
         linear = raw.postprocess(
             use_camera_wb=True,
@@ -157,12 +159,12 @@ def main(argv=None):
         parser.error(f"not a folder: {folder!r}")
 
     print(f"Scanning {root} ...")
-    nefs = list(find_nefs_without_jpeg(root))
-    print(f"Found {len(nefs)} NEF file(s) without a JPEG.")
+    raws = list(find_raws_without_jpeg(root))
+    print(f"Found {len(raws)} RAW file(s) without a JPEG.")
 
     failed = []
-    for number, path in enumerate(nefs, 1):
-        print(f"[{number}/{len(nefs)}] {path}")
+    for number, path in enumerate(raws, 1):
+        print(f"[{number}/{len(raws)}] {path}")
         try:
             convert(path, args.dry_run)
         except Exception as error:  # one broken file must not stop the whole run
