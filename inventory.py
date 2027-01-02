@@ -34,6 +34,14 @@ FILE_TYPES = {
 }
 EXIF_IFD, GPS_IFD = 0x8769, 0x8825
 
+# (upper limit in pixels, name); messengers usually shrink pictures to 1600 pixels on the long edge
+RESOLUTION_CLASSES = (
+    (500_000, "thumbnail (below 0.5 MP)"),
+    (2_600_000, "messenger (0.5 to 2.6 MP)"),
+    (6_000_000, "medium (2.6 to 6 MP)"),
+    (float("inf"), "full size (6 MP and more)"),
+)
+
 SIGNATURE_SIZE = 32
 SAME_PICTURE = 0.97  # correlation needed to match pictures by their content alone
 RELATED_NAME = 0.85  # enough if the file names also belong together
@@ -54,6 +62,7 @@ class Photo:
     width: int | None = None
     height: int | None = None
     megapixels: float | None = None
+    resolution_class: str = ""
     taken: str = ""
     utc_offset: str = ""
     modified: str = ""
@@ -169,8 +178,8 @@ def signature(image):
     return values / length if length > 2 * SIGNATURE_SIZE else None
 
 
-def read_raw(photo, path):
-    """Read resolution, EXIF data and fingerprint of a RAW file without developing it."""
+def read_raw(photo, path, compare=True):
+    """Read resolution, EXIF data and optionally the fingerprint of a RAW file."""
     with rawpy.imread(str(path)) as raw:
         flip = raw.sizes.flip
         width, height = raw.sizes.width, raw.sizes.height
@@ -180,7 +189,9 @@ def read_raw(photo, path):
         except rawpy.LibRawError:
             thumbnail = None
         # without an embedded preview the picture has to be developed to compare it
-        developed = raw.postprocess(half_size=True, use_camera_wb=True) if thumbnail is None else None
+        developed = None
+        if compare and thumbnail is None:
+            developed = raw.postprocess(half_size=True, use_camera_wb=True)
 
     preview = None if developed is None else Image.fromarray(developed)
     if thumbnail is not None:
@@ -202,7 +213,7 @@ def read_raw(photo, path):
 
     if developed is not None:  # already upright
         return signature(preview)
-    if preview is None:
+    if preview is None or not compare:
         return None
     rotation = {3: Image.Transpose.ROTATE_180, 5: Image.Transpose.ROTATE_90,
                 6: Image.Transpose.ROTATE_270}.get(flip)
@@ -211,7 +222,7 @@ def read_raw(photo, path):
     return signature(preview)
 
 
-def read_photo(path):
+def read_photo(path, compare=True):
     """Collect the inventory data of one file; problems are recorded, not raised."""
     extension = path.suffix.lower()
     photo = Photo(str(path), str(path.parent), path.name, FILE_TYPES[extension])
@@ -221,7 +232,7 @@ def read_photo(path):
         photo.size_bytes = status.st_size
         photo.modified = datetime.fromtimestamp(status.st_mtime).isoformat(" ", "seconds")
         if extension in RAW_EXTENSIONS:
-            fingerprint = read_raw(photo, path)
+            fingerprint = read_raw(photo, path, compare)
         else:
             with Image.open(path) as image:
                 exif = image.getexif()
@@ -230,11 +241,13 @@ def read_photo(path):
                     width, height = height, width
                 photo.width, photo.height = width, height
                 add_exif(photo, exif)
-                fingerprint = signature(image)
+                fingerprint = signature(image) if compare else None
     except Exception as error:  # one broken file must not stop the whole run
         photo.error = f"{type(error).__name__}: {error}"
     if photo.width and photo.height:
-        photo.megapixels = round(photo.width * photo.height / 1e6, 1)
+        pixels = photo.width * photo.height
+        photo.megapixels = round(pixels / 1e6, 1)
+        photo.resolution_class = next(name for limit, name in RESOLUTION_CLASSES if pixels < limit)
     return photo, fingerprint
 
 
@@ -428,6 +441,23 @@ def camera_name(photo):
     return f"{photo.camera_make} {photo.camera_model}".strip()
 
 
+def resolution_baskets(photos):
+    rows = []
+    for name in [name for _, name in RESOLUTION_CLASSES] + [""]:
+        members = [p for p in photos if p.resolution_class == name]
+        if members:
+            with_camera = sum(bool(p.camera_make or p.camera_model) for p in members)
+            rows.append((
+                name or "unknown", len(members), with_camera, len(members) - with_camera,
+                readable_size(sum(p.size_bytes for p in members)),
+            ))
+    return (
+        "<h2>Resolution class</h2>\n<p>Small files without camera data are most likely "
+        "received or downloaded pictures rather than your own photos.</p>\n"
+        + table(("Resolution class", "Files", "With camera data", "Without camera data", "Size"), rows)
+    )
+
+
 def write_html(photos, roots, csv_name, target):
     groups = defaultdict(list)
     for photo in photos:
@@ -454,6 +484,7 @@ def write_html(photos, roots, csv_name, target):
 
     sections = [
         table(("Summary", ""), overview),
+        resolution_baskets(photos),
         breakdown("File type", photos, lambda p: p.filetype),
         breakdown("Camera", photos, camera_name),
         breakdown("Year taken", photos, lambda p: p.taken[:4]),

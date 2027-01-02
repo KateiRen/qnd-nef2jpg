@@ -40,6 +40,19 @@ It writes two files to the `-o` folder (default: current folder), replacing earl
   camera, lens, exposure settings, GPS position, software, duplicate group and read errors.
 - `photo_inventory.html`: summary by file type, camera, year and resolution, plus all groups of related files.
 
+The `resolution_class` column sorts files by pixel count, to separate own photos from pictures
+received through WhatsApp and the like:
+
+| Class | Pixels | Typically |
+| --- | --- | --- |
+| `thumbnail` | below 0.5 MP | stickers, previews, avatars |
+| `messenger` | 0.5 to 2.6 MP | WhatsApp standard quality, memes, web images |
+| `medium` | 2.6 to 6 MP | screenshots, HD messenger pictures, old cameras |
+| `full size` | 6 MP and more | camera and phone originals |
+
+This is only a hint. Messengers usually remove camera data, so a small file without `camera_make`
+and `camera_model` is most likely not your own photo. The HTML summary counts these per class.
+
 In each group, one file is picked as the `original` (RAW first, then the largest). The others are:
 
 - `exact duplicate`: identical content (SHA-256, only computed if two files have the same size).
@@ -48,3 +61,22 @@ In each group, one file is picked as the `original` (RAW first, then the largest
 
 Apart from exact duplicates, matches are heuristic, so check them before deleting anything.
 Heavily cropped or rotated edits without capture time are not detected. Videos are not listed.
+
+## Sort photos into year/month folders
+
+`sort_photos.py` searches a folder and all its subfolders for photos of the given resolution
+class(es) and extension(s) and copies them to `DESTINATION/yyyy/mm`, based on the capture time.
+
+```sh
+uv run python sort_photos.py /path/to/photos /path/to/sorted -c full medium -e jpg cr2 dng --dry-run
+uv run python sort_photos.py /path/to/photos /path/to/sorted -c full medium -e jpg cr2 dng
+```
+
+- `-c`: `thumbnail`, `messenger`, `medium` and/or `full` (see the table above).
+- `-e`: extensions, case-insensitive. `jpg` includes `jpeg`, `tif` includes `tiff`, `heic` includes `heif`.
+- `--move` moves the files instead of copying them.
+- `--dry-run` only lists what would happen.
+- Photos without capture time go to `DESTINATION/unknown`.
+- Existing files are never overwritten. A different file with the same name gets a suffix such as `_1`.
+  An identical one is skipped (and stays in the source even with `--move`), so you can run it again.
+- Only the photos themselves are transferred, not sidecar files such as `.xmp`.
