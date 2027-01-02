@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Convert Nikon NEF and Canon CR2 images to JPEG"
 requires-python = ">=3.11"
 dependencies = [
+    "geonamescache>=3.0.2",
     "numpy",
     "pillow>=13",
     "pillow-heif>=1.9.0",

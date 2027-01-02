@@ -20,6 +20,8 @@ import rawpy
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
+from travellog import PLACE_DIAMETER_KM, travel_log
+
 register_heif_opener()
 
 RAW_EXTENSIONS = {
@@ -513,11 +515,15 @@ def write_html(photos, roots, csv_name, target):
     if errors:
         sections.append("<h2>Read errors</h2>\n" + table(("File", "Error"), [(p.path, p.error) for p in errors]))
 
+    write_page("Photo inventory", f"Details of every file: {csv_name}", sections, target)
+
+
+def write_page(title, intro, sections, target):
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Photo inventory</title>
+<title>{title}</title>
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #222; }}
 table {{ border-collapse: collapse; margin: .5rem 0 1rem; }}
@@ -527,8 +533,8 @@ summary {{ cursor: pointer; margin: .3rem 0; }}
 </style>
 </head>
 <body>
-<h1>Photo inventory</h1>
-<p>Created {datetime.now():%Y-%m-%d %H:%M}. Details of every file: {html.escape(csv_name)}</p>
+<h1>{title}</h1>
+<p>Created {datetime.now():%Y-%m-%d %H:%M}. {html.escape(intro)}</p>
 {chr(10).join(sections)}
 </body>
 </html>
@@ -536,12 +542,65 @@ summary {{ cursor: pointer; margin: .3rem 0; }}
     target.write_text(page, encoding="utf-8", errors="replace")
 
 
+def write_travel_csv(visits, target):
+    with open(target, "w", newline="", encoding="utf-8-sig") as file:
+        writer = csv.writer(file)
+        writer.writerow((
+            "date", "place_number", "place", "country", "first_photo", "last_photo",
+            "photos", "new_place", "latitude", "longitude",
+        ))
+        for v in visits:
+            writer.writerow((
+                v.date, v.place.number, v.place.name, v.place.country, v.first_time, v.last_time,
+                v.photos, "yes" if v.new_place else "no", v.place.latitude, v.place.longitude,
+            ))
+
+
+def write_travel_html(places, visits, csv_name, target):
+    def label(place):
+        return f"{place.name}, {place.country}" if place.country else place.name
+
+    days, stays = defaultdict(list), defaultdict(list)
+    for visit in visits:
+        days[visit.date].append(visit)
+        stays[visit.place.number].append(visit)
+
+    day_rows = [
+        (
+            date,
+            # neighbouring places can carry the same name
+            " → ".join(dict.fromkeys(label(v.place) for v in entries)),
+            "; ".join(dict.fromkeys(label(v.place) for v in entries if v.new_place)),
+            sum(v.photos for v in entries),
+        )
+        for date, entries in days.items()
+    ]
+    place_rows = [
+        (
+            p.number, label(p), f"{p.latitude}, {p.longitude}", stays[p.number][0].date,
+            stays[p.number][-1].date, len(stays[p.number]), sum(v.photos for v in stays[p.number]),
+        )
+        for p in places
+    ]
+    sections = [
+        "<h2>Days</h2>\n" + table(("Date", "Visited places", "New places", "Photos"), day_rows),
+        "<h2>Places</h2>\n" + table(
+            ("No.", "Place", "Position", "First visit", "Last visit", "Days", "Photos"), place_rows
+        ),
+    ]
+    intro = (
+        f"Based on photos with GPS position and capture time. Each place is at most "
+        f"{PLACE_DIAMETER_KM} km across. Place names: GeoNames. Details: {csv_name}"
+    )
+    write_page("Travel log", intro, sections, target)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", nargs="+", type=Path, help="folder(s) to scan")
     parser.add_argument(
         "-o", "--output", type=Path, default=Path("."),
-        help="folder for photo_inventory.csv and .html (default: current folder)",
+        help="folder for the inventory and travel log files (default: current folder)",
     )
     args = parser.parse_args(argv)
 
@@ -570,10 +629,19 @@ def main(argv=None):
 
     write_csv(photos, csv_path)
     write_html(photos, roots, csv_path.name, html_path)
+
+    print("Creating travel log ...")
+    travel_csv = args.output / "travel_log.csv"
+    travel_html = args.output / "travel_log.html"
+    places, visits = travel_log(photos)
+    write_travel_csv(visits, travel_csv)
+    write_travel_html(places, visits, travel_csv.name, travel_html)
+    print(f"{len(places)} place(s) visited on {len({v.date for v in visits})} day(s).")
     duplicates = sum(p.relation == DUPLICATE for p in photos)
     errors = sum(bool(p.error) for p in photos)
     print(f"{group_count} group(s) of related files, {duplicates} exact duplicate(s), {errors} read error(s).")
-    print(f"Written: {csv_path.resolve()}\n         {html_path.resolve()}")
+    written = (csv_path, html_path, travel_csv, travel_html)
+    print("Written: " + "\n         ".join(str(path.resolve()) for path in written))
     return 0
 
 

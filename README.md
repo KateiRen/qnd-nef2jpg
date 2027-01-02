@@ -36,11 +36,12 @@ uv run python raw2jpeg.py /path/to/photos --dry-run  # only show the proposed se
 uv run python inventory.py /path/to/photos /path/to/backup -o /path/to/report
 ```
 
-It writes two files to the `-o` folder (default: current folder), replacing earlier ones:
+It writes these files to the `-o` folder (default: current folder), replacing earlier ones:
 
 - `photo_inventory.csv`: one row per file with name, folder, type, size, resolution, capture time,
   camera, lens, exposure settings, GPS position, software, duplicate group and read errors.
 - `photo_inventory.html`: summary by file type, camera, year and resolution, plus all groups of related files.
+- `travel_log.csv` and `travel_log.html`: which places you visited on which date, see below.
 
 The `resolution_class` column sorts files by pixel count, to separate own photos from pictures
 received through WhatsApp and the like:
@@ -63,6 +64,43 @@ In each group, one file is picked as the `original` (RAW first, then the largest
 
 Apart from exact duplicates, matches are heuristic, so check them before deleting anything.
 Heavily cropped or rotated edits without capture time are not detected. Videos are not listed.
+
+### Travel log
+
+The travel log uses all photos that have both a GPS position and a capture time. Copies and edits
+of the same picture are counted once.
+
+- A place is a circle of 10 km diameter around the first position recorded there. A photo farther
+  than 5 km from every known place starts a new one; returning later counts as the same place.
+- The HTML file lists each date with the visited places in order of the first photo, marks places
+  seen for the first time, and summarizes all places. The CSV file has one row per date and place.
+- A place is named after the largest town within 5 km, otherwise `near` the closest town up to
+  50 km away. Large cities can appear under the name of a district or suburb.
+- Dates are the local dates of the camera clock.
+
+Names are looked up offline, so no positions leave your computer. The town data comes from
+[GeoNames](https://www.geonames.org/) (CC BY 4.0) via `geonamescache`.
+
+## Travel maps
+
+`travelmap.py` draws the travel log on an interactive map, one HTML file per year
+(`travel_map_yyyy.html`), replacing earlier ones.
+
+```sh
+uv run python travelmap.py /path/to/report                # folder or travel_log.csv
+uv run python travelmap.py /path/to/report -r 5 -o maps   # more detail, other output folder
+```
+
+- Places closer than `-r` km (default 25) are merged into one stop, centered on the most visited one.
+  Larger circles mean more days. Hover for the name, click for the dates.
+- Arrows show the direction of each move between stops, thicker if repeated. The color shows when the
+  move was first made, from blue (January) to red (December).
+- The order comes from the dates and the first photo per place and day. A return on the same day,
+  or places without photos in between, cannot be seen. Moves across New Year are not drawn.
+- If the log mixes photos of several people, arrows also jump between their positions.
+
+The maps need an internet connection. Leaflet is loaded from unpkg.com and the map images from
+Esri, which can therefore see which map areas you view.
 
 ## Sort photos into year/month folders
 
